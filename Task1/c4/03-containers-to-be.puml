@@ -1,0 +1,104 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+skinparam linetype ortho
+skinparam nodesep 80
+skinparam ranksep 110
+skinparam wrapWidth 160
+skinparam Padding 8
+skinparam defaultTextAlignment center
+
+title Контейнеры C4 — InsureTech to-be\nКлиент: статика через CDN, поиск и кабинет через DNS и ALB.\nПартнёрский API после ALB идёт в core-app.\nСтрелка от вызывающего. Под ней протокол и формат.
+
+together {
+  Person(client, "Клиент", "Регионы РФ", $tags="existing")
+  System_Ext(partner, "Партнёры", "API", $tags="existing")
+}
+
+System_Boundary(edge, "Вход") {
+  together {
+    Container(cdn, "Cloud CDN", "Yandex Cloud CDN", "GeoDNS, HC источника", $tags="new")
+    Container(dns, "Cloud DNS", "Yandex Cloud DNS", "Динамика и API", $tags="new")
+  }
+  together {
+    Container(s3static, "Object Storage", "S3", "Статика HTML / JS / CSS", $tags="new")
+    Container(sws, "Защита входа", "DDoS Protection, Smart Web Security", "Сайт: только РФ. API без геосреза", $tags="new")
+    Container(alb, "ALB", "Yandex ALB", "Под с меньшей нагрузкой", $tags="new")
+  }
+}
+
+System_Boundary(insure, "InsureTech") {
+  together {
+    Container(registry, "Container Registry", "Yandex CR", "Образы, rolling-выкат", $tags="new")
+    Container(web, "InsureTech Web", "JavaScript, React", "Сайт: поиск, оформление, кабинет", $tags="existing")
+  }
+  together {
+    Container(clientInfo, "client-info", "Kotlin, Spring Boot", "Данные клиента", $tags="existing")
+    Container(core, "core-app", "Kotlin, Spring Boot", "Продукты, оформление, API партнёра", $tags="existing")
+    Container(settle, "ins-comp-settlement", "Kotlin, Spring Boot", "Взаиморасчёты", $tags="existing")
+    Container(agg, "ins-product-aggregator", "Kotlin, Spring Boot", "API к страховым", $tags="existing")
+  }
+  Container_Boundary(pgha, "Managed PostgreSQL HA, один кластер, копии в зонах") {
+    together {
+      ContainerDb(clientDb, "client-info-db", "PostgreSQL", "ФИО, телефон, паспорт", $tags="existing")
+      ContainerDb(coreDb, "core-db", "PostgreSQL", "Заявки и тарифы", $tags="existing")
+      ContainerDb(settleDb, "ins-comp-settlement-db", "PostgreSQL", "Оформленные страховки и расчёты", $tags="existing")
+    }
+  }
+  Container(s3bak, "Бэкапы", "S3 + Cloud Backup", "Копии кластера и WAL. RPO ≤ 15 мин", $tags="new")
+}
+
+together {
+  System_Ext(insurers, "Страховые компании", "Тарифы и оформление", $tags="existing")
+  System_Ext(pay, "Платёжный сервис", "Оплата", $tags="existing")
+}
+
+Lay_R(client, partner)
+Lay_R(cdn, dns)
+Lay_D(client, cdn)
+Lay_D(partner, dns)
+Lay_R(s3static, alb)
+Lay_D(cdn, s3static)
+Lay_D(dns, sws)
+Lay_D(sws, alb)
+Lay_R(registry, web)
+Lay_D(alb, web)
+Lay_R(clientInfo, core)
+Lay_R(core, settle)
+Lay_R(settle, agg)
+Lay_D(web, core)
+Lay_R(clientDb, coreDb)
+Lay_R(coreDb, settleDb)
+Lay_D(clientInfo, clientDb)
+Lay_D(core, coreDb)
+Lay_D(settle, settleDb)
+Lay_D(coreDb, s3bak)
+Lay_R(insurers, pay)
+Lay_D(s3bak, insurers)
+
+Rel_D(client, cdn, "Статика", "HTTPS HTML/JS/CSS", $tags="new")
+Rel(client, dns, "Динамика", "DNS", $tags="new")
+Rel_D(partner, dns, "Имя API", "DNS", $tags="new")
+Rel_D(cdn, s3static, "Файл из кеша", "HTTPS", $tags="new")
+Rel_D(dns, sws, "Живой вход", "DNS", $tags="new")
+Rel_D(sws, alb, "Проверенный вход", "HTTPS", $tags="new")
+Rel_D(alb, web, "Сайт", "HTTPS", $tags="new")
+Rel(alb, core, "API партнёра", "HTTPS REST JSON", $tags="new")
+Rel_R(registry, web, "Образы", "HTTPS", $tags="new")
+Rel_D(web, clientInfo, "Кабинет", "REST JSON", $tags="existing")
+Rel_D(web, core, "Заявки", "REST JSON", $tags="existing")
+Rel_R(core, agg, "Тарифы", "REST JSON", $tags="existing")
+Rel_R(settle, core, "Страховки", "REST JSON", $tags="existing")
+Rel_D(clientInfo, clientDb, "SQL", "TCP", $tags="existing")
+Rel_D(core, coreDb, "SQL", "TCP", $tags="existing")
+Rel_D(settle, settleDb, "SQL", "TCP", $tags="existing")
+Rel_D(coreDb, s3bak, "Бэкап и WAL", "PITR", $tags="new")
+Rel_D(agg, insurers, "Тарифы", "REST / SOAP / GraphQL", $tags="existing")
+Rel_D(core, pay, "Оплата", "HTTP", $tags="existing")
+
+@enduml

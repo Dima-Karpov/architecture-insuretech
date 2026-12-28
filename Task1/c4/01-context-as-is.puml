@@ -1,0 +1,44 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Context.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+skinparam linetype ortho
+skinparam nodesep 100
+skinparam ranksep 130
+skinparam wrapWidth 360
+skinparam Padding 10
+skinparam defaultTextAlignment center
+skinparam ArrowThickness 1.2
+
+title Контекст C4 — InsureTech as-is\nОдна зона. Стрелка от вызывающего. Под ней протокол и формат.
+
+together {
+  Person(client, "Клиент", "Сайт: поиск\nи оформление", $tags="existing")
+  System_Ext(partner, "Системы партнёров", "API. Договор 20 RPS,\nфакт 250 RPS", $tags="existing")
+}
+
+System(insure, "InsureTech", "Одна зона. Kubernetes и PostgreSQL на одной ВМ.\nПартнёры входят через LoadBalancer.", $tags="existing")
+
+together {
+  System_Ext(pay, "Платёжный сервис", "Оплата страховок", $tags="existing")
+  System_Ext(insurers, "Страховые компании", "Тарифы и оформление", $tags="existing")
+}
+
+Lay_R(client, partner)
+Lay_R(pay, insurers)
+Lay_D(client, insure)
+Lay_D(partner, insure)
+Lay_D(insure, pay)
+Lay_D(insure, insurers)
+
+Rel_D(client, insure, "Сайт, поиск, оформление", "HTTPS HTML, REST JSON", $tags="existing")
+Rel_D(partner, insure, "Оформление через API", "HTTPS REST JSON", $tags="existing")
+Rel_D(insure, pay, "Оплата", "HTTP, оплата и redirect", $tags="existing")
+Rel_D(insure, insurers, "Тарифы и оформление", "HTTPS REST / SOAP / GraphQL", $tags="existing")
+
+@enduml
