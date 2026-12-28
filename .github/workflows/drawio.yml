@@ -1,0 +1,102 @@
+# Из .drawio / .drawio.xml собираем SVG и коммитим в git.
+# Как в прошлых спринтах: SVG, коммит только при push / workflow_dispatch, [skip ci].
+name: Draw.io Diagrams
+
+on:
+  push:
+    paths:
+      - "Task*/**/*.drawio"
+      - "Task*/**/*.drawio.xml"
+      - "assets/**/*.drawio"
+      - "assets/**/*.drawio.xml"
+      - ".github/workflows/drawio.yml"
+  pull_request:
+    paths:
+      - "Task*/**/*.drawio"
+      - "Task*/**/*.drawio.xml"
+      - "assets/**/*.drawio"
+      - "assets/**/*.drawio.xml"
+      - ".github/workflows/drawio.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  generate-diagrams:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: Find diagrams
+        id: scan
+        run: |
+          set -euo pipefail
+          : > /tmp/drawio-files.txt
+          while IFS= read -r -d '' file; do
+            if grep -q '<mxlibrary' "$file"; then
+              echo "skip library $file"
+              continue
+            fi
+            echo "$file" >> /tmp/drawio-files.txt
+            echo "found $file"
+          done < <(find Task1 Task2 Task3 Task4 Task5 Task6 assets -type f \( -name '*.drawio' -o -name '*.drawio.xml' \) -print0 2>/dev/null | sort -z)
+          count=$(grep -c . /tmp/drawio-files.txt || true)
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          if [ "$count" -eq 0 ]; then
+            echo "No draw.io diagrams yet"
+          fi
+
+      - name: Install draw.io
+        if: steps.scan.outputs.count != '0'
+        run: |
+          set -euo pipefail
+          curl -fsSL -o /tmp/drawio.deb \
+            https://github.com/jgraph/drawio-desktop/releases/download/v33.0.9/drawio-amd64-33.0.9.deb
+          sudo apt-get update
+          sudo apt-get install -y /tmp/drawio.deb xvfb
+          drawio --version || true
+
+      - name: Generate diagrams
+        if: steps.scan.outputs.count != '0'
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            base="${file%.drawio.xml}"
+            base="${base%.drawio}"
+            out="${base}.svg"
+            echo "render $file -> $out"
+            xvfb-run -a drawio --no-sandbox --disable-gpu --export --format svg --output "$out" "$file"
+          done < /tmp/drawio-files.txt
+
+      - name: Upload diagrams
+        if: github.event_name != 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: drawio-diagrams
+          path: |
+            Task1/**/*.svg
+            Task2/**/*.svg
+            Task3/**/*.svg
+            Task4/**/*.svg
+            Task5/**/*.svg
+            Task6/**/*.svg
+            assets/**/*.svg
+          if-no-files-found: warn
+
+      - name: Commit diagrams
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          find Task1 Task2 Task3 Task4 Task5 Task6 assets -name '*.svg' -exec git add {} + 2>/dev/null || true
+          if git diff --cached --quiet; then
+            echo "No diagram changes"
+          else
+            git commit -m "docs: generate draw.io diagrams [skip ci]"
+            git push
+          fi

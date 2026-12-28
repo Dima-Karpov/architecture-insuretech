@@ -1,0 +1,57 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Secrets and local env
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.cer
+*.priv
+
+# Kubernetes local configs
+kubeconfig
+*.kubeconfig
+.kube/
+
+# Diagram backups and temp
+*.drawio.bkp
+*.bak
+*.tmp
+tmp/
+temp/
+
+# Logs
+*.log
+logs/
+
+# Python / Locust
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Node
+node_modules/
+.cache/
+
+.obsidian
