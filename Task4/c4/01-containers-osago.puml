@@ -1,0 +1,101 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 90
+skinparam wrapWidth 180
+skinparam Padding 8
+skinparam defaultTextAlignment center
+
+title Контейнеры C4 — InsureTech, задание 4\nОСАГО: osago-aggregator шлёт заявки и опрашивает страховые.\nОффер на экран сразу после ответа компании, не дольше 60 с.\nКаталог жизни остаётся у ins-product-aggregator.\nСтрелка от вызывающего. Под ней протокол и формат.
+
+together {
+  Person(client, "Клиент", "Сайт", $tags="existing")
+  System_Ext(partner, "Системы партнёров", "API оформления", $tags="existing")
+}
+
+System_Boundary(insure, "InsureTech") {
+  together {
+    Container(web, "InsureTech Web", "JavaScript, React", "Поиск жизни.\nЗаявка ОСАГО.\nЭкран офферов по SSE", $tags="existing")
+    Container(clientInfo, "client-info", "Kotlin, Spring Boot", "Данные клиента", $tags="existing")
+    ContainerDb(clientDb, "client-info-db", "PostgreSQL", "ФИО, телефон, паспорт", $tags="existing")
+  }
+  together {
+    Container(core, "core-app", "Kotlin, Spring Boot", "Заявка ОСАГО, снимок, SSE.\nОформление полиса.\nЧитает каталог и офферы Kafka", $tags="existing")
+    Container(prodAgg, "ins-product-aggregator", "Kotlin, Spring Boot", "Фоновый опрос каталога жизни.\nОСАГО больше не котирует", $tags="existing")
+    Container(osago, "osago-aggregator", "Kotlin, Spring Boot", "POST /quotes → 202.\nСоздаёт заявки, опрашивает решения.\nTimeout 60 с, CB, Retry, Rate Limit", $tags="new")
+    Container(settle, "ins-comp-settlement", "Kotlin, Spring Boot", "Реплика каталога и полисов", $tags="existing")
+  }
+  together {
+    ContainerDb(coreDb, "core-db", "PostgreSQL", "Заявка ОСАГО, офферы,\nполисы, NOTIFY", $tags="existing")
+    ContainerDb(prodDb, "ins-product-aggregator-db", "PostgreSQL", "Снимок каталога и outbox", $tags="existing")
+    ContainerDb(osagoDb, "osago-aggregator-db", "PostgreSQL", "Заявки, статусы страховых,\nофферы, дедлайн 60 с, outbox", $tags="new")
+    ContainerDb(settleDb, "ins-comp-settlement-db", "PostgreSQL", "Реплика, полисы, журнал ошибок", $tags="existing")
+  }
+  ContainerQueue(kafka, "Managed Kafka", "Apache Kafka", "Каталог и полисы — задание 3.\nОСАГО: osago_offer_ready,\nosago_quote_timeout, ключ quoteId", $tags="existing")
+}
+
+together {
+  System_Ext(insurers, "Страховые компании", "Сейчас 5, скоро 10.\nОСАГО: REST создать заявку\nи получить предложение", $tags="existing")
+  System_Ext(pay, "Платёжный сервис", "Оплата", $tags="existing")
+}
+
+Lay_R(client, partner)
+Lay_D(client, web)
+Lay_R(web, clientInfo)
+Lay_R(clientInfo, clientDb)
+Lay_D(web, core)
+Lay_R(core, prodAgg)
+Lay_R(prodAgg, osago)
+Lay_R(osago, settle)
+Lay_D(core, coreDb)
+Lay_D(prodAgg, prodDb)
+Lay_D(osago, osagoDb)
+Lay_D(settle, settleDb)
+Lay_D(osagoDb, kafka)
+Lay_R(insurers, pay)
+Lay_D(kafka, insurers)
+
+Rel_D(client, web, "Сайт", "HTTPS", $tags="existing")
+Rel(partner, core, "Оформление", "HTTPS REST JSON", $tags="existing")
+Rel_D(web, core, "Заявка ОСАГО, снимок,\nвыбор оффера, полис", "REST JSON", $tags="existing")
+Rel(web, core, "Поток офферов\nпо quoteId", "SSE", $tags="new")
+Rel(web, clientInfo, "Кабинет", "REST JSON", $tags="existing")
+Rel(core, clientInfo, "Клиент", "REST JSON", $tags="existing")
+Rel_D(clientInfo, clientDb, "SQL", "TCP", $tags="existing")
+Rel_D(core, coreDb, "Заявка, офферы,\nполис, NOTIFY", "TCP SQL", $tags="existing")
+Rel(core, osago, "Принять котировку\nPOST /quotes → 202", "REST JSON", $tags="new")
+Rel_D(prodAgg, prodDb, "Снимок и outbox", "TCP SQL", $tags="existing")
+Rel_D(osago, osagoDb, "Заявки, статусы,\nофферы, outbox", "TCP SQL", $tags="new")
+Rel_D(settle, settleDb, "Реплика, полисы", "TCP SQL", $tags="existing")
+Rel(prodAgg, insurers, "Фоновый опрос\nпродуктов жизни", "REST / SOAP / GraphQL", $tags="existing")
+Rel(osago, insurers, "Создать заявку,\nопросить предложение\nTimeout, Retry GET,\nCB и Rate Limit на компанию", "REST JSON", $tags="new")
+Rel(prodAgg, kafka, "product_offer_changed", "Kafka JSON, acks=all", $tags="existing")
+Rel(osago, kafka, "osago_offer_ready,\nosago_quote_timeout", "Kafka JSON, acks=all", $tags="new")
+Rel(core, kafka, "Читает каталог", "Kafka JSON\nconsumer group core-app", $tags="existing")
+Rel(core, kafka, "Читает офферы\nи timeout ОСАГО", "Kafka JSON\nconsumer group core-app", $tags="new")
+Rel(core, kafka, "policy_issued", "Kafka JSON, acks=all", $tags="existing")
+Rel(settle, kafka, "Каталог и полисы", "Kafka JSON\nconsumer group settlement", $tags="existing")
+Rel(settle, insurers, "Взаиморасчёты", "REST / SOAP / GraphQL", $tags="existing")
+Rel(web, pay, "Оплата", "HTTP redirect", $tags="existing")
+Rel(core, pay, "Оплата", "HTTP", $tags="existing")
+
+note right of osago
+  Состояние заявки в БД,
+  не в памяти пода.
+  Несколько реплик забирают
+  работу через SKIP LOCKED.
+end note
+
+note bottom of kafka
+  Settlement топики ОСАГО не читает.
+  Топики каталога и полисов не меняем.
+end note
+
+@enduml

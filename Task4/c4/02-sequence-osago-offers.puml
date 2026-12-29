@@ -1,0 +1,72 @@
+@startuml
+title Одна заявка ОСАГО: офферы появляются по мере ответов\nОжидание одной компании не дольше 60 секунд.\nЭкран не ждёт самую медленную страховую.
+
+actor "Клиент" as client
+participant "InsureTech Web" as web
+participant "core-app" as core
+database "core-db" as coreDb
+participant "osago-aggregator" as osago
+database "osago-aggregator-db" as osagoDb
+participant "Relay osago-aggregator" as relay
+participant "Managed Kafka" as kafka
+participant "Страховая A" as insA
+participant "Страховая B" as insB
+
+== Приём заявки ==
+
+client -> web : заполнить авто
+web -> core : POST /osago/quotes\nREST JSON
+core -> coreDb : заявка, quoteId
+core -> osago : POST /quotes\nREST JSON, timeout короткий
+osago -> osagoDb : заявка, статусы компаний,\nдедлайн 60 с, очередь работ
+osago --> core : 202, quoteId
+core --> web : quoteId
+web -> core : GET /osago/quotes/{quoteId}/events\nSSE
+note over web, core
+  REST снимок остаётся
+  для обрыва SSE
+end note
+
+== Веер и опрос ==
+
+osago -> insA : POST создать заявку\nREST, Timeout, Rate Limit, CB
+osago -> insB : POST создать заявку\nREST, Timeout, Rate Limit, CB
+osago -> osagoDb : id заявок страховых
+
+loop пока нет оффера и не истекли 60 с
+  osago -> insA : GET предложение\nRetry, Timeout
+  osago -> insB : GET предложение\nRetry, Timeout
+end
+
+== Страховая A ответила первой ==
+
+insA --> osago : оффер A
+osago -> osagoDb : одна транзакция:\nоффер A + outbox
+relay -> osagoDb : читает outbox
+relay -> kafka : osago_offer_ready\nключ quoteId, acks=all
+kafka -> core : osago_offer_ready
+core -> coreDb : оффер A + eventId\nNOTIFY quoteId
+core --> web : SSE оффер A
+web --> client : на экране предложение A
+
+== Страховая B не уложилась в 60 с ==
+
+osago -> osagoDb : дедлайн B истёк,\noutbox timeout
+relay -> kafka : osago_quote_timeout\nключ quoteId
+kafka -> core : osago_quote_timeout
+core -> coreDb : статус B = timeout
+core --> web : SSE timeout B
+web --> client : компания B закрыта,\nоффер A остаётся
+
+== Закрытие котировки ==
+
+core --> web : SSE конец потока
+web -> core : выбор оффера, оформление\nREST JSON
+note over client, insB
+  core-app не ждёт пачку 60 с.
+  Состояние заявки в БД:
+  другая реплика продолжит опрос
+  и дочитает снимок для SSE.
+end note
+
+@enduml
