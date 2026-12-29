@@ -1,0 +1,66 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+skinparam linetype ortho
+skinparam nodesep 80
+skinparam ranksep 100
+skinparam wrapWidth 170
+skinparam Padding 8
+skinparam defaultTextAlignment center
+
+title Task2, динамическое масштабирование\nLocust бьёт в Service. HPA меняет число подов scaletestapp.\nЧасть 1: память через metrics-server. Часть 2: RPS через Prometheus и Adapter.
+
+Person(tester, "Инженер", "Запускает Locust и смотрит HPA", $tags="new")
+
+System_Boundary(lab, "Minikube, учебный контур") {
+  together {
+    Container(locust, "Locust", "Python", "GET / с паузой 1–5 с", $tags="new")
+    Container(svc, "Service scaletestapp", "ClusterIP :8080", "Балансирует Ready-поды", $tags="new")
+  }
+  together {
+    Container(pod1, "Под scaletestapp", "Go, :8080", "GET / — id пода\nGET /metrics — Prometheus", $tags="new")
+    Container(podN, "Поды scaletestapp 2..10", "Go, :8080", "Появляются, когда HPA поднимает replicas", $tags="new")
+  }
+  together {
+    Container(ms, "metrics-server", "metrics.k8s.io", "CPU и память подов", $tags="new")
+    Container(prom, "Prometheus", "kube-prometheus-stack", "Снимает /metrics", $tags="new")
+    Container(adapter, "Prometheus Adapter", "custom.metrics.k8s.io", "http_requests_per_second", $tags="new")
+  }
+  together {
+    Container(hpaMem, "HPA по памяти", "autoscaling/v2", "Цель 80%, min 1, max 10", $tags="new")
+    Container(hpaRps, "HPA по RPS", "autoscaling/v2", "Цель 10 RPS на под, min 1, max 10", $tags="new")
+    Container(deploy, "Deployment scaletestapp", "apps/v1", "Старт 1 реплика, limit памяти 30Mi", $tags="new")
+  }
+}
+
+Lay_R(locust, svc)
+Lay_D(tester, locust)
+Lay_R(pod1, podN)
+Lay_D(svc, pod1)
+Lay_R(ms, prom)
+Lay_R(prom, adapter)
+Lay_D(pod1, ms)
+Lay_R(hpaMem, hpaRps)
+Lay_R(hpaRps, deploy)
+Lay_D(ms, hpaMem)
+
+Rel_D(tester, locust, "Старт нагрузки", "HTTP UI :8089", $tags="new")
+Rel_R(locust, svc, "Запрос id пода", "HTTP GET /", $tags="new")
+Rel_D(svc, pod1, "На Ready-под", "HTTP :8080", $tags="new")
+Rel_R(svc, podN, "На Ready-под", "HTTP :8080", $tags="new")
+Rel_D(ms, pod1, "Снять usage", "HTTPS metrics.k8s.io", $tags="new")
+Rel_D(prom, svc, "Снять счётчик", "HTTP GET /metrics", $tags="new")
+Rel_R(adapter, prom, "Посчитать RPS", "HTTP PromQL", $tags="new")
+Rel_D(hpaMem, ms, "Читать память", "HTTPS metrics.k8s.io", $tags="new")
+Rel_D(hpaRps, adapter, "Читать RPS пода", "HTTPS custom.metrics.k8s.io", $tags="new")
+Rel_R(hpaMem, deploy, "Изменить replicas", "Kubernetes API", $tags="new")
+Rel(hpaRps, deploy, "Изменить replicas", "Kubernetes API", $tags="new")
+Rel_U(deploy, pod1, "Держать реплики", "kubelet", $tags="new")
+Rel(deploy, podN, "Поднять новые поды", "kubelet", $tags="new")
+
+@enduml
