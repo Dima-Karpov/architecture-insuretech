@@ -1,0 +1,46 @@
+@startuml
+title Оформление полиса и доставка в settlement\nСуточный REST settlement → core-app больше не нужен.
+
+actor "Клиент" as client
+participant "InsureTech Web" as web
+participant "core-app" as core
+database "core-db" as coreDb
+participant "Relay core-app" as relay
+participant "Managed Kafka" as kafka
+participant "ins-comp-settlement" as settle
+database "settlement-db" as settleDb
+
+== Оформление ==
+
+client -> web : оформить
+web -> core : заявка
+core -> coreDb : тариф из локальной реплики
+core -> coreDb : одна транзакция:\nполис + outbox policy_issued
+core --> web : полис оформлен
+web --> client : результат
+note over core, coreDb
+  Kafka в ответе клиенту не ждём
+end note
+
+== Публикация ==
+
+relay -> coreDb : читает outbox
+relay -> kafka : policy_issued\nключ policyId, acks=all
+
+== Settlement ==
+
+kafka -> settle : policy_issued
+alt обработка удалась
+  settle -> settleDb : полис + eventId
+  settle -> kafka : сдвиг offset
+else повторы не помогли
+  settle -> settleDb : журнал ошибок:\neventId, тело, текст ошибки
+  settle -> kafka : сдвиг offset\nпосле записи в журнал
+end
+
+note over settle
+  Месячный реестр в страховые
+  по-прежнему REST / SOAP / GraphQL
+end note
+
+@enduml
