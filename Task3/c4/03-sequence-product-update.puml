@@ -1,0 +1,55 @@
+@startuml
+title Обновление каталога и чтение на поиске\nПоиск не ждёт страховые. Сбой обработки пишется в журнал ошибок core-app.
+
+participant "Страховая" as insurer
+participant "ins-product-aggregator" as agg
+database "БД агрегатора" as aggDb
+participant "Relay агрегатора" as relay
+participant "Managed Kafka" as kafka
+participant "core-app" as core
+database "core-db" as coreDb
+participant "InsureTech Web" as web
+actor "Клиент" as client
+
+== Фон: снимок и событие ==
+
+agg -> insurer : опрос продуктов и тарифов\nREST / SOAP / GraphQL
+insurer --> agg : продукты компании
+agg -> aggDb : одна транзакция:\nснимок + outbox
+note right of aggDb
+  Если компания не ответила,
+  прошлые продукты не стираем
+  и каталог не помечаем свежим
+end note
+relay -> aggDb : читает неотправленный outbox
+relay -> kafka : product_offer_changed\nключ productId, acks=all
+note right of kafka
+  Retention хранит событие после чтения.
+  core-app и settlement читают
+  каждый своей consumer group
+end note
+
+== Доставка в реплику core-app ==
+
+kafka -> core : product_offer_changed\nданные продукта целиком
+alt обработка удалась
+  core -> coreDb : реплика + eventId
+  core -> kafka : сдвиг offset
+else повторы не помогли
+  core -> coreDb : журнал ошибок:\neventId, тело, текст ошибки
+  core -> kafka : сдвиг offset\nпосле записи в журнал
+end
+
+== Поиск клиента ==
+
+client -> web : поиск
+web -> core : тарифы
+core -> coreDb : чтение локальной реплики
+core --> web : список продуктов
+web --> client : страница поиска
+note over client, insurer
+  На этом пути нет REST в агрегатор
+  и нет веера по страховым
+end note
+
+@enduml

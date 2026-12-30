@@ -1,0 +1,87 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+legend bottom
+  Уже есть: серый контейнер и серая стрелка.
+  Новое в этом задании: зелёный Nginx rate limit и зелёные стрелки лимита.
+  Сайт идёт отдельно и в партнёрский лимит не попадает.
+endlegend
+
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 90
+skinparam wrapWidth 180
+skinparam Padding 8
+skinparam defaultTextAlignment center
+
+title Контейнеры C4 — InsureTech, задание 6\nПартнёр → Nginx rate limit → backend.\nСайт частных клиентов в этот лимит не входит.\nHPA масштабирует поды, лимит режет чужой всплеск.\nСтрелка от вызывающего. Под ней протокол и формат.
+
+together {
+  Person(client, "Клиент", "Сайт", $tags="existing")
+  System_Ext(partner, "Системы партнёров", "API. Договор 20 RPS,\nфакт до 250 RPS", $tags="existing")
+}
+
+System_Boundary(edge, "Вход задания 1") {
+  together {
+    Container(sws, "Защита входа", "DDoS Protection,\nSmart Web Security", "Сайт: только РФ.\nAPI без геосреза", $tags="existing")
+    Container(alb, "ALB", "Yandex ALB", "Живые поды зон", $tags="existing")
+  }
+}
+
+System_Boundary(insure, "InsureTech") {
+  together {
+    Container(web, "InsureTech Web", "JavaScript, React", "Поиск, оформление,\nкабинет", $tags="existing")
+    Container(nginx, "Nginx rate limit", "limit_req", "Партнёрский API.\nЛабораторно: 10 r/m.\nПревышение: HTTP 429", $tags="new")
+  }
+  together {
+    Container(core, "core-app", "Kotlin, Spring Boot", "API партнёра.\nУчебный upstream:\nbackend_servers", $tags="existing")
+    Container(hpa, "HPA", "autoscaling/v2", "Растит реплики\nпо памяти и RPS", $tags="existing")
+  }
+}
+
+Lay_R(client, partner)
+Lay_D(client, sws)
+Lay_D(partner, sws)
+Lay_R(sws, alb)
+Lay_D(alb, web)
+Lay_R(web, nginx)
+Lay_D(nginx, core)
+Lay_R(core, hpa)
+
+Rel_D(client, sws, "Сайт", "HTTPS", $tags="existing")
+Rel_D(partner, sws, "API партнёра", "HTTPS REST JSON", $tags="existing")
+Rel(sws, alb, "Проверенный вход", "HTTPS", $tags="existing")
+Rel_D(alb, web, "Сайт", "HTTPS", $tags="existing")
+Rel(alb, nginx, "Только API партнёра.\nПревышение: HTTP 429", "HTTPS REST JSON", $tags="new")
+Rel_D(nginx, core, "В пределах лимита", "HTTP proxy_pass", $tags="new")
+Rel(hpa, core, "Изменить replicas", "Kubernetes API", $tags="existing")
+
+note right of nginx
+  Учебный ключ — IP.
+  Для настоящего B2B
+  ключ — id партнёра.
+  Иначе NAT склеит
+  разных клиентов.
+end note
+
+note bottom of web
+  Сайт не идёт
+  через этот лимит.
+  Пик поиска 50 RPS
+  не должен упираться
+  в 10 r/m.
+end note
+
+note bottom of hpa
+  HPA даёт ёмкость.
+  Лимит не даёт одному
+  партнёру съесть её
+  у остальных.
+end note
+
+@enduml

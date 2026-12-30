@@ -1,0 +1,88 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Deployment.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+LAYOUT_WITH_LEGEND()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+skinparam linetype ortho
+skinparam nodesep 90
+skinparam ranksep 110
+skinparam wrapWidth 170
+skinparam Padding 8
+skinparam defaultTextAlignment center
+skinparam ArrowThickness 1.2
+
+title Развёртывание C4 — InsureTech to-be\nКлиент: статика через CDN и Object Storage, динамика через DNS, защиту входа и ALB.\nОдин Kubernetes на три зоны. База снаружи кластера. Active-Active.\nСтрелка от вызывающего. Под ней протокол и формат.
+
+together {
+  Person(client, "Клиент", "Регион РФ", $tags="existing")
+  System_Ext(partner, "Партнёр", "API", $tags="existing")
+}
+
+together {
+  Container(cdn, "Cloud CDN", "Yandex Cloud CDN", "GeoDNS, HC источника", $tags="new")
+  Container(dns, "Cloud DNS", "Yandex Cloud DNS", "Адрес защищённого входа", $tags="new")
+}
+
+together {
+  Container(s3static, "Object Storage", "S3", "Статика HTML / JS / CSS", $tags="new")
+  Container(sws, "Защита входа", "DDoS Protection + Smart Web Security", "Сайт: только РФ. Партнёрский API без геосреза", $tags="new")
+}
+
+Container(alb, "ALB", "Yandex ALB", "Под с меньшей нагрузкой, HC readiness", $tags="new")
+
+Deployment_Node(cloud, "Yandex Cloud", "ru-central1", "Один регион. Поиск и оформление считаются здесь", $tags="new") {
+  Deployment_Node(k8s, "Managed Kubernetes", "один кластер", "HA-мастер в зонах a/b/d", $tags="new") {
+    together {
+      Container(podsA, "Поды зоны a", "Deployment", "Web, core-app и остальные", $tags="new")
+      Container(podsB, "Поды зоны b", "Deployment", "Web, core-app и остальные", $tags="new")
+      Container(podsD, "Поды зоны d", "Deployment", "Web, core-app и остальные", $tags="new")
+    }
+  }
+
+  together {
+    Deployment_Node(pg, "Managed PostgreSQL", "HA-кластер", "Один кластер. В зонах копии тех же схем", $tags="new") {
+      together {
+        ContainerDb(primary, "Primary, зона a", "PostgreSQL", "Запись. Отдельные схемы сервисов", $tags="new")
+        ContainerDb(syncRep, "Синхронная реплика, зона b", "PostgreSQL", "Копия primary", $tags="new")
+        ContainerDb(replica, "Реплика, зона d", "PostgreSQL", "Копия primary", $tags="new")
+      }
+    }
+    Container(s3, "Бэкапы и WAL", "S3 + Cloud Backup", "RPO 15 мин, PITR", $tags="new")
+  }
+}
+
+Lay_R(client, partner)
+Lay_R(cdn, dns)
+Lay_D(client, cdn)
+Lay_D(partner, dns)
+Lay_R(s3static, sws)
+Lay_D(cdn, s3static)
+Lay_D(dns, sws)
+Lay_D(sws, alb)
+Lay_R(podsA, podsB)
+Lay_R(podsB, podsD)
+Lay_D(alb, podsB)
+Lay_R(primary, syncRep)
+Lay_R(syncRep, replica)
+Lay_R(pg, s3)
+Lay_D(podsA, primary)
+Lay_D(podsB, syncRep)
+Lay_D(podsD, replica)
+
+Rel_D(client, cdn, "Статика", "HTTPS HTML/JS/CSS", $tags="new")
+Rel(client, dns, "Поиск, оформление, кабинет", "DNS", $tags="new")
+Rel_D(partner, dns, "Имя API", "DNS", $tags="new")
+Rel_D(cdn, s3static, "Если нет в кеше", "HTTPS", $tags="new")
+Rel_D(dns, sws, "Живой вход", "DNS", $tags="new")
+Rel_D(sws, alb, "Проверенный вход", "HTTPS", $tags="new")
+Rel_D(alb, podsB, "Сайт и API в зоны a/b/d", "HTTPS REST JSON", $tags="new")
+Rel(podsB, primary, "Запись", "TCP SQL", $tags="new")
+Rel_R(primary, syncRep, "WAL", "синхронно", $tags="new")
+Rel_R(syncRep, replica, "WAL", "реплика", $tags="new")
+Rel_R(replica, s3, "Бэкап", "WAL и снимки", $tags="new")
+
+@enduml

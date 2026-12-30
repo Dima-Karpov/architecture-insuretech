@@ -1,0 +1,73 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+legend bottom
+  Уже есть: серый контейнер и серая стрелка.
+  Новое в этом задании: зелёный client-info и зелёные стрелки GraphQL.
+  Связь as-is: серая. Новая связь: зелёная.
+endlegend
+
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 90
+skinparam wrapWidth 180
+skinparam Padding 8
+skinparam defaultTextAlignment center
+
+title Контейнеры C4 — InsureTech, задание 5\nЧтение client-info: веб и core-app ходят GraphQL.\nОдин query берёт нужные поля, документы и родственников.\nПартнёры по-прежнему REST в core-app.\nСтрелка от вызывающего. Под ней протокол и формат.
+
+together {
+  Person(client, "Клиент", "Сайт", $tags="existing")
+  System_Ext(partner, "Системы партнёров", "API оформления", $tags="existing")
+}
+
+System_Boundary(insure, "InsureTech") {
+  together {
+    Container(web, "InsureTech Web", "JavaScript, React", "Кабинет читает карточку\nнужными полями", $tags="existing")
+    Container(core, "core-app", "Kotlin, Spring Boot", "Оформление жизни и ОСАГО.\nЧитает клиента у client-info", $tags="existing")
+  }
+  together {
+    Container(clientInfo, "client-info", "Kotlin, Spring Boot", "Данные клиента.\nЧтение: GraphQL.\nПоля, документы, родственники", $tags="new")
+    ContainerDb(clientDb, "client-info-db", "PostgreSQL", "Карточка клиента,\nдокументы, родственники", $tags="existing")
+  }
+  ContainerDb(coreDb, "core-db", "PostgreSQL", "Заявки и полисы", $tags="existing")
+}
+
+Lay_R(client, partner)
+Lay_D(client, web)
+Lay_R(web, clientInfo)
+Lay_R(clientInfo, clientDb)
+Lay_D(web, core)
+Lay_D(core, clientInfo)
+Lay_D(core, coreDb)
+
+Rel_D(client, web, "Сайт", "HTTPS", $tags="existing")
+Rel(partner, core, "Оформление", "HTTPS REST JSON", $tags="existing")
+Rel(web, core, "Поиск, заявка,\nполис", "REST JSON", $tags="existing")
+Rel(web, clientInfo, "Кабинет:\nнужные поля карточки", "HTTPS GraphQL JSON", $tags="new")
+Rel_D(core, clientInfo, "Клиент на оформлении:\nнужные поля, документы,\nродственники", "HTTPS GraphQL JSON", $tags="new")
+Rel(clientInfo, clientDb, "SQL", "TCP", $tags="existing")
+Rel_D(core, coreDb, "Заявка, полис", "TCP SQL", $tags="existing")
+
+note right of clientInfo
+  Сервис тот же.
+  Новое — API чтения.
+  Три REST GET заменены
+  GraphQL query.
+  Запись в Swagger
+  задания не дана.
+end note
+
+note bottom of core
+  Партнёрский лимит —
+  задание 6, вход core-app.
+  GraphQL client-info
+  этот лимит не ставит.
+end note
+
+@enduml

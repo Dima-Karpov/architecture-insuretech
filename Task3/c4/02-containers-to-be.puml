@@ -1,0 +1,86 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 90
+skinparam wrapWidth 180
+skinparam Padding 8
+skinparam defaultTextAlignment center
+
+title Контейнеры C4 — InsureTech to-be, задание 3\nПубликует каталог: ins-product-aggregator. Публикует полис: core-app.\nЧитают каталог: core-app и settlement. Читает полисы: settlement.\nСинхронный REST каталога и суточной пачки полисов снят.\nВеер к страховым только в фоне агрегатора.\nСтрелка от вызывающего. Под ней протокол и формат.
+
+together {
+  Person(client, "Клиент", "Сайт", $tags="existing")
+  System_Ext(partner, "Системы партнёров", "API оформления", $tags="existing")
+}
+
+System_Boundary(insure, "InsureTech") {
+  together {
+    Container(web, "InsureTech Web", "JavaScript, React", "Поиск, оформление, кабинет", $tags="existing")
+    Container(clientInfo, "client-info", "Kotlin, Spring Boot", "Данные клиента", $tags="existing")
+    ContainerDb(clientDb, "client-info-db", "PostgreSQL", "ФИО, телефон, паспорт", $tags="existing")
+  }
+  together {
+    Container(core, "core-app", "Kotlin, Spring Boot", "Реплика каталога.\nOutbox policy_issued.\nЖурнал ошибок каталога", $tags="existing")
+    Container(agg, "ins-product-aggregator", "Kotlin, Spring Boot", "Фоновый опрос страховых.\nСнимок каталога.\nOutbox product_offer_changed", $tags="existing")
+    Container(settle, "ins-comp-settlement", "Kotlin, Spring Boot", "Реплика каталога и полисов.\nЖурнал ошибок.\nOutbox не нужен", $tags="existing")
+  }
+  together {
+    ContainerDb(coreDb, "core-db", "PostgreSQL", "Реплика, полисы, outbox,\nжурнал ошибок, eventId", $tags="existing")
+    ContainerDb(aggDb, "ins-product-aggregator-db", "PostgreSQL", "Снимок каталога и outbox", $tags="new")
+    ContainerDb(settleDb, "ins-comp-settlement-db", "PostgreSQL", "Реплика, полисы,\nжурнал ошибок, eventId", $tags="existing")
+  }
+  ContainerQueue(kafka, "Managed Kafka", "Apache Kafka", "Топики каталога и полисов.\nRetention, RF=3, acks=all", $tags="new")
+}
+
+together {
+  System_Ext(insurers, "Страховые компании", "Сейчас 5, скоро 10.\nREST / SOAP / GraphQL", $tags="existing")
+  System_Ext(pay, "Платёжный сервис", "Оплата", $tags="existing")
+}
+
+Lay_R(client, partner)
+Lay_D(client, web)
+Lay_R(web, clientInfo)
+Lay_R(clientInfo, clientDb)
+Lay_D(web, core)
+Lay_R(core, agg)
+Lay_R(agg, settle)
+Lay_D(core, coreDb)
+Lay_D(agg, aggDb)
+Lay_D(settle, settleDb)
+Lay_D(aggDb, kafka)
+Lay_R(insurers, pay)
+Lay_D(kafka, insurers)
+
+Rel_D(client, web, "Сайт", "HTTPS", $tags="existing")
+Rel(partner, core, "Оформление", "HTTPS REST JSON", $tags="existing")
+Rel_D(web, core, "Тарифы из реплики,\nзаявки", "REST JSON", $tags="existing")
+Rel(web, clientInfo, "Кабинет", "REST JSON", $tags="existing")
+Rel(core, clientInfo, "Клиент", "REST JSON", $tags="existing")
+Rel_D(clientInfo, clientDb, "SQL", "TCP", $tags="existing")
+Rel_D(core, coreDb, "Реплика, полис, outbox,\nжурнал ошибок", "TCP SQL", $tags="existing")
+Rel_D(agg, aggDb, "Снимок и outbox", "TCP SQL", $tags="new")
+Rel_D(settle, settleDb, "Реплика, полисы,\nжурнал ошибок", "TCP SQL", $tags="existing")
+Rel(agg, insurers, "Фоновый опрос\nпродуктов и тарифов", "REST / SOAP / GraphQL", $tags="existing")
+Rel(agg, kafka, "Публикует\nproduct_offer_changed", "Kafka JSON, acks=all", $tags="new")
+Rel(core, kafka, "Читает каталог", "Kafka JSON\nconsumer group core-app", $tags="new")
+Rel(core, kafka, "Публикует\npolicy_issued", "Kafka JSON, acks=all", $tags="new")
+Rel(settle, kafka, "Читает каталог\nи полисы", "Kafka JSON\nconsumer group settlement", $tags="new")
+Rel(settle, insurers, "Взаиморасчёты", "REST / SOAP / GraphQL", $tags="existing")
+Rel(web, pay, "Оплата", "HTTP redirect", $tags="existing")
+Rel(core, pay, "Оплата", "HTTP", $tags="existing")
+
+note right of agg
+  Больше нет REST:
+  core-app → aggregator
+  settlement → aggregator
+  settlement → core-app за полисами
+end note
+
+@enduml

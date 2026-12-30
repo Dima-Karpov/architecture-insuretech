@@ -1,0 +1,79 @@
+# Примеры query к схеме Task5/schema.graphql.
+# Поля только из Swagger. Контакты, паспорт, адрес в контракте не даны.
+
+# Эквивалент GET /clients/{id}
+query ClientById($id: ID!) {
+  client(id: $id) {
+    id
+    name
+    age
+  }
+}
+
+# Эквивалент GET /clients/{id}/documents
+query ClientDocuments($clientId: ID!) {
+  clientDocuments(clientId: $clientId) {
+    id
+    type
+    number
+    issueDate
+    expiryDate
+  }
+}
+
+# Эквивалент GET /clients/{id}/relatives
+query ClientRelatives($clientId: ID!) {
+  clientRelatives(clientId: $clientId) {
+    id
+    relationType
+    name
+    age
+  }
+}
+
+# Узкий набор полей: кабинету или оформлению не нужна вся карточка
+query ClientName($id: ID!) {
+  client(id: $id) {
+    id
+    name
+  }
+}
+
+# Один round-trip: клиент сразу с документами и родственниками.
+# Берутся только нужные поля, не все 500 атрибутов карточки.
+query ClientForIssue($id: ID!) {
+  client(id: $id) {
+    id
+    name
+    documents {
+      type
+      number
+    }
+    relatives {
+      relationType
+      name
+    }
+  }
+}
+
+# Тот же состав, что три REST GET, одним query
+query ClientFullFromSwagger($id: ID!) {
+  client(id: $id) {
+    id
+    name
+    age
+    documents {
+      id
+      type
+      number
+      issueDate
+      expiryDate
+    }
+    relatives {
+      id
+      relationType
+      name
+      age
+    }
+  }
+}

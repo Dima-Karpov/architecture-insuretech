@@ -1,0 +1,73 @@
+@startuml
+!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/C4_Container.puml
+!include tags.inc
+
+LAYOUT_TOP_DOWN()
+SHOW_LEGEND()
+HIDE_STEREOTYPE()
+
+skinparam linetype ortho
+skinparam nodesep 70
+skinparam ranksep 90
+skinparam wrapWidth 180
+skinparam Padding 8
+skinparam defaultTextAlignment center
+
+title Контейнеры C4 — InsureTech as-is, задание 3\nКаталог: REST в агрегатор, агрегатор в момент вызова опрашивает все страховые.\nРеплики: core-app раз в 15 мин, settlement раз в сутки.\nПолисы: settlement раз в сутки REST в core-app.\nСтрелка от вызывающего. Под ней протокол и формат.
+
+together {
+  Person(client, "Клиент", "Сайт", $tags="existing")
+  System_Ext(partner, "Системы партнёров", "API оформления", $tags="existing")
+}
+
+System_Boundary(insure, "InsureTech") {
+  together {
+    Container(web, "InsureTech Web", "JavaScript, React", "Поиск, оформление, кабинет", $tags="existing")
+    Container(clientInfo, "client-info", "Kotlin, Spring Boot", "Данные клиента", $tags="existing")
+    ContainerDb(clientDb, "client-info-db", "PostgreSQL", "ФИО, телефон, паспорт", $tags="existing")
+  }
+  together {
+    Container(core, "core-app", "Kotlin, Spring Boot", "Продукты, оформление.\nРеплика каталога, REST раз в 15 мин", $tags="existing")
+    Container(agg, "ins-product-aggregator", "Kotlin, Spring Boot", "На каждый REST опрашивает все страховые.\nСейчас 5 компаний, своей БД нет", $tags="existing")
+    Container(settle, "ins-comp-settlement", "Kotlin, Spring Boot", "Взаиморасчёты.\nКаталог REST раз в сутки.\nПолисы REST раз в сутки", $tags="existing")
+  }
+  together {
+    ContainerDb(coreDb, "core-db", "PostgreSQL", "Заявки и локальная реплика тарифов", $tags="existing")
+    ContainerDb(settleDb, "ins-comp-settlement-db", "PostgreSQL", "Полисы, реплика тарифов, расчёты", $tags="existing")
+  }
+}
+
+together {
+  System_Ext(insurers, "Страховые компании", "Сейчас 5, скоро 10.\nREST / SOAP / GraphQL", $tags="existing")
+  System_Ext(pay, "Платёжный сервис", "Оплата", $tags="existing")
+}
+
+Lay_R(client, partner)
+Lay_D(client, web)
+Lay_R(web, clientInfo)
+Lay_R(clientInfo, clientDb)
+Lay_D(web, core)
+Lay_R(core, agg)
+Lay_R(agg, settle)
+Lay_D(core, coreDb)
+Lay_D(settle, settleDb)
+Lay_R(insurers, pay)
+Lay_D(agg, insurers)
+
+Rel_D(client, web, "Сайт", "HTTPS", $tags="existing")
+Rel(partner, core, "Оформление", "HTTPS REST JSON", $tags="existing")
+Rel_D(web, core, "Тарифы и заявки", "REST JSON", $tags="existing")
+Rel(web, clientInfo, "Кабинет", "REST JSON", $tags="existing")
+Rel(core, clientInfo, "Клиент", "REST JSON", $tags="existing")
+Rel_D(clientInfo, clientDb, "SQL", "TCP", $tags="existing")
+Rel_D(core, coreDb, "SQL", "TCP", $tags="existing")
+Rel(core, agg, "Продукты и тарифы\nв момент вызова веер", "REST JSON", $tags="existing")
+Rel(settle, agg, "Продукты и тарифы\nраз в сутки", "REST JSON", $tags="existing")
+Rel(settle, core, "Полисы за день\nраз в сутки", "REST JSON", $tags="existing")
+Rel_D(settle, settleDb, "SQL", "TCP", $tags="existing")
+Rel(agg, insurers, "Продукты и тарифы\nвсе компании сразу", "REST / SOAP / GraphQL", $tags="existing")
+Rel(settle, insurers, "Взаиморасчёты", "REST / SOAP / GraphQL", $tags="existing")
+Rel(web, pay, "Оплата", "HTTP redirect", $tags="existing")
+Rel(core, pay, "Оплата", "HTTP", $tags="existing")
+
+@enduml
